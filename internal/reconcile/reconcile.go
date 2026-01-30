@@ -6,11 +6,6 @@ import (
 	"github.com/neoforth/xray-agent/internal/model"
 )
 
-type UserExecutor interface {
-	Add(ctx context.Context, email, uuid string) error
-	Remove(ctx context.Context, email string) error
-}
-
 func Reconcile(
 	ctx context.Context,
 	exec UserExecutor,

@@ -32,7 +32,6 @@ func (c *Collector) Collect(ctx context.Context) ([]TrafficStat, error) {
 	client := stats.NewStatsServiceClient(conn)
 	resp, err := client.QueryStats(ctx, &stats.QueryStatsRequest{
 		Pattern: "user>>>*>>>traffic>>>*",
-		Reset:   true,
 	})
 	if err != nil {
 		return nil, err

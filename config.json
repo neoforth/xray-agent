@@ -1,7 +1,7 @@
 {
   "xray": {
-    "binary_path": "/usr/bin/xray",
-    "config_path": "/etc/xray/config.json",
+    "binary_path": "/opt/xray-core/xray",
+    "config_path": "/opt/xray-agent/config.json",
     "grpc_address": "127.0.0.1:10085",
     "inbounds": ["proxy"],
     "force_restart_on_start": true,

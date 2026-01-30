@@ -3,16 +3,18 @@ package xray
 import (
 	"context"
 
-	handler "github.com/xtls/xray-core/app/proxyman/command"
+	command "github.com/xtls/xray-core/app/proxyman/command"
 	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/proxy/vless"
 	"google.golang.org/grpc"
 )
 
+// AddUser adds or updates a user via AlterInbound.
 func AddUser(
 	ctx context.Context,
 	grpcAddr string,
-	inbound string,
+	inboundTag string,
 	email string,
 	uuid string,
 ) error {
@@ -22,20 +24,26 @@ func AddUser(
 	}
 	defer conn.Close()
 
-	client := handler.NewHandlerServiceClient(conn)
+	client := command.NewHandlerServiceClient(conn)
 
-	_, err = client.AddUser(ctx, &handler.AddUserRequest{
-		InboundTag: inbound,
-		User: &protocol.User{
-			Email: email,
-			Account: &vless.Account{
-				Id: uuid,
+	account := &vless.Account{
+		Id: uuid,
+	}
+
+	_, err = client.AlterInbound(ctx, &command.AlterInboundRequest{
+		Tag: inboundTag,
+		Operation: serial.ToTypedMessage(&command.AddUserOperation{
+			User: &protocol.User{
+				Email: email,
+				Account: serial.ToTypedMessage(account),
 			},
-		},
+		}),
 	})
+
 	return err
 }
 
+// RemoveUser removes a user via AlterInbound.
 func RemoveUser(
 	ctx context.Context,
 	grpcAddr string,
@@ -47,9 +55,13 @@ func RemoveUser(
 	}
 	defer conn.Close()
 
-	client := handler.NewHandlerServiceClient(conn)
-	_, err = client.RemoveUser(ctx, &handler.RemoveUserRequest{
-		Email: email,
+	client := command.NewHandlerServiceClient(conn)
+
+	_, err = client.AlterInbound(ctx, &command.AlterInboundRequest{
+		Operation: serial.ToTypedMessage(&command.RemoveUserOperation{
+			Email: email,
+		}),
 	})
+
 	return err
 }

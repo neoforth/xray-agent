@@ -25,79 +25,93 @@ type Agent struct {
 
 func New(cfg Config) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Agent{cfg: cfg, ctx: ctx, cancel: cancel}
+	return &Agent{
+		cfg:    cfg,
+		ctx:    ctx,
+		cancel: cancel,
+	}
 }
 
 func (a *Agent) Start() error {
+	// ---------- DB ----------
 	db, err := repository.NewDB(a.cfg.DB)
 	if err != nil {
 		return err
 	}
 
 	userRepo := repository.NewMySQLUserRepo(db)
+	trafficRepo := repository.NewMySQLTrafficRepo(db)
 
+	// ---------- Xray Supervisor ----------
 	sup := xray.NewSupervisor(a.cfg.Supervisor)
 	if err := sup.Start(a.ctx); err != nil {
 		return err
 	}
 	a.supervisor = sup
 
-	trafficRepo := repository.NewMySQLTrafficRepo(db)
-
+	// ---------- User reconcile loop ----------
 	a.wg.Add(1)
 	go a.userLoop(userRepo)
+
+	// ---------- Traffic loop ----------
+	a.wg.Add(1)
+	go a.trafficLoop(trafficRepo)
 
 	return nil
 }
 
-func (a *Agent) userLoop(userRepo repository.UserRepository) {
+func (a *Agent) userLoop(
+	userRepo repository.UserRepository,
+) {
 	defer a.wg.Done()
 
-	cached := map[string]model.UserState{}
-	exec := reconcile.NewXrayExecutor(
+	cached := make(map[string]model.UserState)
+
+	executor := reconcile.NewXrayExecutor(
 		a.cfg.Supervisor.GRPCAddress,
 		a.cfg.DefaultInbound,
 	)
 
+	// 启动即 reconcile
 	if a.cfg.ReconcileOnStart {
-		a.runReconcile(userRepo, exec, cached)
+		a.runReconcile(userRepo, executor, cached)
 	}
 
 	ticker := time.NewTicker(a.cfg.UserSyncInterval)
 	defer ticker.Stop()
 
+	restartCh := a.supervisor.Restarted()
+
 	for {
 		select {
 		case <-ticker.C:
-			a.runReconcile(userRepo, exec, cached)
-		case <-a.supervisor.Restarted():
-			a.runReconcile(userRepo, exec, cached)
+			log.Println("[reconcile] periodic")
+			a.runReconcile(userRepo, executor, cached)
+
+		case <-restartCh:
+			log.Println("[reconcile] xray restarted")
+			a.runReconcile(userRepo, executor, cached)
+
 		case <-a.ctx.Done():
+			log.Println("[reconcile] stopped")
 			return
 		}
 	}
 }
 
 func (a *Agent) runReconcile(
-	repo repository.UserRepository,
+	userRepo repository.UserRepository,
 	exec reconcile.UserExecutor,
 	cached map[string]model.UserState,
 ) {
-	dbUsers, err := repo.LoadAllUsers(a.ctx)
+	dbUsers, err := userRepo.LoadAllUsers(a.ctx)
 	if err != nil {
-		log.Println(err)
+		log.Println("[reconcile] load users failed:", err)
 		return
 	}
+
 	latest := convertUsers(dbUsers)
 	reconcile.Reconcile(a.ctx, exec, latest, cached)
-}
-
-func (a *Agent) Stop() {
-	a.cancel()
-	a.wg.Wait()
-	if a.supervisor != nil {
-		a.supervisor.Stop()
-	}
 }
 
 func (a *Agent) trafficLoop(
@@ -112,12 +126,13 @@ func (a *Agent) trafficLoop(
 		a.cfg.Supervisor.GRPCAddress,
 	)
 
+	disabler := traffic.NewXrayUserDisabler(
+		a.cfg.Supervisor.GRPCAddress,
+	)
+
 	billing := traffic.NewBilling(
 		repo,
-		reconcile.NewXrayExecutor(
-			a.cfg.Supervisor.GRPCAddress,
-			a.cfg.DefaultInbound,
-		),
+		disabler,
 		a.cfg.TrafficMultiplier,
 		a.cfg.EnforceTraffic,
 	)
@@ -136,5 +151,14 @@ func (a *Agent) trafficLoop(
 			log.Println("[traffic] stopped")
 			return
 		}
+	}
+}
+
+func (a *Agent) Stop() {
+	a.cancel()
+	a.wg.Wait()
+
+	if a.supervisor != nil {
+		a.supervisor.Stop()
 	}
 }

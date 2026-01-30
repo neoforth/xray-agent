@@ -8,7 +8,7 @@ import (
 
 func Print(cfg *config.Config, cfgPath string, dryRun bool) {
 	fmt.Println("============================================================")
-	fmt.Println("🚀 XRayAgent – Behavior Summary")
+	fmt.Println("XRayAgent – Behavior Summary")
 	fmt.Println("============================================================")
 	fmt.Println()
 

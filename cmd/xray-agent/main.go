@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 	"os/signal"
@@ -15,12 +14,12 @@ import (
 func main() {
 	parseCLI()
 
-	if *versionFlag {
+	if versionFlag {
 		log.Printf("%s %s (%s)\n", AppName, Version, GitCommit)
 		return
 	}
 
-	cfg, path, err := config.Load(*configPath)
+	cfg, path, err := config.Load(configPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -29,12 +28,12 @@ func main() {
 		log.Fatal(err)
 	}
 
-	if *checkConfigOnly {
+	if checkConfigOnly {
 		log.Println("✔ configuration is valid:", path)
 		return
 	}
 
-	if *printBehaviorOnly {
+	if printBehaviorOnly {
 		summary.Print(cfg, path, true)
 		return
 	}
